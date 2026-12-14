@@ -1964,20 +1964,42 @@ function toggleTwilio() {
 }
 
 function testNotification() {
-  sendNotification('🧪 Nifty Scanner test message — WhatsApp alerts are working!');
+  sendNotification('🧪 Nifty Scanner test message — WhatsApp alerts are working!', true);
   showToast('Sending test…');
 }
 
-function sendNotification(message) {
+// ── App key: must match APP_SECRET in Vercel env vars ──
+// Sent as X-App-Key on /api/notify and /api/portfolio calls.
+function appKeyHeaders(extra) {
+  var h = extra || {};
+  var k = localStorage.getItem('app_key') || '';
+  if (k) h['X-App-Key'] = k;
+  return h;
+}
+
+function saveAppKey() {
+  var k = ((document.getElementById('appKeyInput') || {}).value || '').trim();
+  if (k) localStorage.setItem('app_key', k); else localStorage.removeItem('app_key');
+  showToast(k ? '🔑 App key saved' : 'App key cleared');
+  render();
+  if (k) syncPortfolioFromServer();
+}
+
+function sendNotification(message, isTest) {
   if (!S.twilio.enabled) return;
   // Credentials are stored in Vercel env vars — just POST the message text
   fetch('/api/notify', {
     method:  'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: appKeyHeaders({ 'Content-Type': 'application/json' }),
     body:    JSON.stringify({ message: message })
   }).then(function(r){ return r.json(); })
     .then(function(j){
-      if (!j.ok) console.warn('Notify failed:', j.error);
+      if (!j.ok) {
+        console.warn('Notify failed:', j.error);
+        if (isTest) showToast('⚠️ ' + j.error);
+      } else if (isTest) {
+        showToast('✅ Test message sent');
+      }
     })
     .catch(function(e){ console.warn('Notify error:', e); });
 }
@@ -2897,6 +2919,22 @@ function renderSetup(){
       +'</div>'
     +'</div>'
 
+    // ── 4b. App Key (protects /api/notify + /api/portfolio) ──
+    +'<div class="setup-card">'
+      +'<div style="display:flex;align-items:center;gap:10px;margin-bottom:14px">'
+        +'<div style="width:36px;height:36px;border-radius:9px;background:var(--green-dim);display:grid;place-items:center;font-size:18px;flex-shrink:0">🔑</div>'
+        +'<div><h3 style="margin:0;font-size:15px">App Key</h3>'
+          +'<div style="font-size:11.5px;color:var(--txt3);margin-top:2px">Must match APP_SECRET in Vercel · unlocks WhatsApp alerts + portfolio sync</div>'
+        +'</div>'
+      +'</div>'
+      +(localStorage.getItem('app_key')
+        ?'<div style="padding:8px 12px;background:var(--green-dim);border-radius:var(--r);font-size:12.5px;color:var(--green);font-weight:600;margin-bottom:12px">✓ Key saved on this device</div>'
+        :'')
+      +'<div class="field-row" style="margin-bottom:12px"><label class="field-label">App key</label>'
+        +'<input class="field-input" id="appKeyInput" type="password" placeholder="same value as APP_SECRET" value="'+escHtml(localStorage.getItem('app_key')||'')+'"></div>'
+      +'<button class="full-btn primary" onclick="saveAppKey()" style="margin:0;width:100%">Save</button>'
+    +'</div>'
+
     // ── 5. MongoDB Cache (info) ──────────────────────────
     +'<div class="setup-card setup-full" style="background:var(--bg3);border-style:dashed">'
       +'<h3 style="color:var(--txt3);margin-bottom:8px">MongoDB Cache</h3>'
@@ -3487,7 +3525,7 @@ function savePaper() {
   // 2. Also sync to MongoDB so the server-side cron can read it
   fetch('/api/portfolio', {
     method:  'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: appKeyHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({
       positions:   S.paper.positions,
       trades:      S.paper.trades,
@@ -3501,7 +3539,7 @@ function savePaper() {
 
 // ── Load portfolio from server on boot (cron may have updated it) ──────────
 function syncPortfolioFromServer() {
-  fetch('/api/portfolio')
+  fetch('/api/portfolio', { headers: appKeyHeaders() })
     .then(function(r){ return r.json(); })
     .then(function(j) {
       if (!j.ok || !j.portfolio) return; // no server data yet

@@ -2,9 +2,24 @@
 // GET  /api/portfolio          → returns saved portfolio
 // POST /api/portfolio          → saves portfolio (body: { positions, trades, cash, capital })
 //
-// Required env vars: MONGODB_URI
+// Required env vars: MONGODB_URI, APP_SECRET
+// Every request must send header  X-App-Key: <APP_SECRET>
 
+const crypto = require('crypto');
 const { MongoClient } = require('mongodb');
+
+// Returns an error string if the request lacks the right app key, else null.
+// Fails closed: if APP_SECRET isn't set, nobody gets in.
+function checkAppKey(req) {
+  const secret = process.env.APP_SECRET;
+  if (!secret) return 'APP_SECRET env var not set on the server';
+  const given = Buffer.from(String(req.headers['x-app-key'] || ''));
+  const want  = Buffer.from(secret);
+  if (given.length !== want.length || !crypto.timingSafeEqual(given, want)) {
+    return 'Invalid or missing app key';
+  }
+  return null;
+}
 
 let _mongoClient = null;
 async function getDb() {
@@ -20,8 +35,11 @@ async function getDb() {
 module.exports = async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-App-Key');
   if (req.method === 'OPTIONS') return res.status(200).end();
+
+  const authError = checkAppKey(req);
+  if (authError) return res.status(401).json({ ok: false, error: authError });
 
   try {
     const db  = await getDb();

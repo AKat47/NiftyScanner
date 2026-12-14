@@ -10,11 +10,5 @@
     { "source": "/api/notify",      "destination": "/api/notify.js" },
     { "source": "/api/portfolio",   "destination": "/api/portfolio.js" },
     { "source": "/api/cron-scan",   "destination": "/api/cron-scan.js" }
-  ],
-  "crons": [
-    {
-      "path":     "/api/cron-scan",
-      "schedule": "* 3-10 * * 1-5"
-    }
   ]
 }

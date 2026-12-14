@@ -1,10 +1,12 @@
 // api/notify.js  — Twilio WhatsApp notification proxy (Vercel serverless)
-// Env vars needed: TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM, TWILIO_TO
+// Env vars needed: APP_SECRET, TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM, TWILIO_TO
+// Requests must send header  X-App-Key: <APP_SECRET>
 //
 // TWILIO_FROM  — your Twilio WhatsApp sender  e.g. whatsapp:+14155238886
 // TWILIO_TO    — your personal WhatsApp number e.g. whatsapp:+919876543210
 
-const https = require('https');
+const https  = require('https');
+const crypto = require('crypto');
 
 function twilioPost(accountSid, authToken, body) {
   const payload = new URLSearchParams(body).toString();
@@ -34,11 +36,28 @@ function twilioPost(accountSid, authToken, body) {
   });
 }
 
+// Returns an error string if the request lacks the right app key, else null.
+// Fails closed: if APP_SECRET isn't set, nobody can send messages.
+function checkAppKey(req) {
+  const secret = process.env.APP_SECRET;
+  if (!secret) return 'APP_SECRET env var not set on the server';
+  const given = Buffer.from(String(req.headers['x-app-key'] || ''));
+  const want  = Buffer.from(secret);
+  if (given.length !== want.length || !crypto.timingSafeEqual(given, want)) {
+    return 'Invalid or missing app key';
+  }
+  return null;
+}
+
 module.exports = async (req, res) => {
   // Only allow POST
   if (req.method !== 'POST') {
     return res.status(405).json({ ok: false, error: 'Method not allowed' });
   }
+
+  // Require X-App-Key so strangers can't send WhatsApp messages on your Twilio account
+  const authError = checkAppKey(req);
+  if (authError) return res.status(401).json({ ok: false, error: authError });
 
   // Read env vars (set in Vercel dashboard)
   const accountSid = process.env.TWILIO_ACCOUNT_SID;
