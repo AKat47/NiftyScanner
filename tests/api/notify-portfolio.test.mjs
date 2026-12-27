@@ -41,10 +41,11 @@ describe('api/notify (Twilio WhatsApp)', () => {
     expect((await post({ body: '{}' })).statusCode).toBe(400);
   });
 
-  // BUG: a POST with no body at all (req.body undefined) makes
-  // `const { message } = body` throw a TypeError outside any try/catch, so the
-  // handler rejects (Vercel returns a generic 500) instead of the intended 400.
-  it.todo('returns 400 when the request has no body (bug: throws TypeError)');
+  it('returns 400 when the request has no body', async () => {
+    const res = await post({ body: undefined });
+    expect(res.statusCode).toBe(400);
+    expect(res.body.error).toBe('Missing message field');
+  });
 
   it('sends the message through the Twilio Messages API', async () => {
     const calls = mockHttps(() => ({ status: 201, body: { sid: 'SM123' } }));

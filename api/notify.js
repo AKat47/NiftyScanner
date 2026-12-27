@@ -77,7 +77,7 @@ module.exports = async (req, res) => {
     return res.status(400).json({ ok: false, error: 'Invalid JSON body' });
   }
 
-  const { message } = body;
+  const { message } = body || {};
   if (!message || typeof message !== 'string') {
     return res.status(400).json({ ok: false, error: 'Missing message field' });
   }
