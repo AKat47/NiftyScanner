@@ -224,9 +224,10 @@ module.exports = async (req, res) => {
       results[sym] = { candles: cachedMap[sym].candles, source: cachedMap[sym].source, cached: true };
     });
     misses.forEach(sym => {
-      results[sym] = fetchResults[sym]
-        ? { candles: fetchResults[sym].candles, source: fetchResults[sym].source, cached: false }
-        : { error: fetchResults[sym]?.error || 'fetch failed' };
+      const r = fetchResults[sym];
+      results[sym] = r && !r.error
+        ? { candles: r.candles, source: r.source, cached: false }
+        : { error: r?.error || 'fetch failed' };
     });
 
     return res.json({ ok: true, results, date: today });

@@ -71,11 +71,7 @@ describe('api/scan (batch)', () => {
     expect(res.body.results.TCS).toEqual({ candles: yahooCandles, source: 'yahoo', cached: false });
   });
 
-  // BUG: when every source fails for a symbol, fetchResults[sym] is set to
-  // { error } (truthy), so the response builder takes the success branch and
-  // returns { cached: false } with candles/source undefined - the error message
-  // is silently dropped and the `{ error }` branch in api/scan.js is unreachable.
-  it.skip('reports a per-symbol error when all sources fail (bug: error is dropped)', async () => {
+  it('reports a per-symbol error when all sources fail', async () => {
     env({ ANGEL_API_KEY: undefined });
     providers({ yahoo: () => ({ body: { chart: { result: null } } }) });
     const res = await call(handler, { query: { symbols: 'TCS', from: 'a', to: 'b' } });
@@ -88,6 +84,7 @@ describe('api/scan (batch)', () => {
     const res = await call(handler, { query: { symbols: 'TCS,BAD', from: 'a', to: 'b' } });
     expect(res.body.results.TCS.candles).toEqual(yahooCandles);
     expect(res.body.results.BAD.candles).toBeUndefined();
+    expect(res.body.results.BAD.error).toBeTruthy();
   });
 
   it('returns 500 when the database is unavailable', async () => {
