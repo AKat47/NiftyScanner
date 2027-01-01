@@ -927,7 +927,7 @@ var S = {
   twilio: {
     enabled:    localStorage.getItem('twilio_enabled') === '1',
     accountSid: localStorage.getItem('twilio_account_sid') || '',
-    authToken:  localStorage.getItem('twilio_auth_token')  || '',
+    authToken:  '', // never stored in the browser: /api/notify uses TWILIO_AUTH_TOKEN from the server env
     from:       localStorage.getItem('twilio_from')        || '',
     to:         localStorage.getItem('twilio_to')          || ''
   },
@@ -1729,7 +1729,18 @@ document.addEventListener('visibilitychange', function() {
 // ── Helpers ────────────────────────────────────────────
 function fmt(n){return Number(n).toLocaleString('en-IN',{maximumFractionDigits:2});}
 function fmtPct(n){return(n>=0?'+':'')+Number(n).toFixed(2)+'%';}
-function escHtml(s){ return (s||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;'); }
+function escHtml(s){
+  return String(s==null?'':s).replace(/[&<>\x22\x27]/g, function(c){
+    return c==='&'?'&amp;':c==='<'?'&lt;':c==='>'?'&gt;':c==='"'?'&quot;':'&#39;';
+  });
+}
+// For a value placed inside a single-quoted JS string in an inline handler,
+// e.g. onclick="fn('+jsq(v)+')". Escapes for JS first, then for the HTML attribute.
+function jsq(s){
+  return escHtml(String(s==null?'':s).replace(/\\/g,'\\\\').replace(/\x27/g,"\\'").replace(/\r?\n/g,' '));
+}
+// Numbers interpolated into inline handlers (ids, prices): anything non-numeric becomes 0.
+function jsn(n){ n=Number(n); return isFinite(n)?String(n):'0'; }
 
 function showToast(msg){
   var t=document.getElementById('toast');
@@ -1946,11 +1957,13 @@ function saveTwilio() {
   var from = (document.getElementById('twilioFrom')  ||{}).value || '';
   var to   = (document.getElementById('twilioTo')    ||{}).value || '';
   localStorage.setItem('twilio_account_sid', sid);
-  localStorage.setItem('twilio_auth_token',  tok);
+  // The auth token is not needed in the browser (the server sends messages with
+  // TWILIO_AUTH_TOKEN), so it is not persisted; clear any copy saved by older versions.
+  localStorage.removeItem('twilio_auth_token');
   localStorage.setItem('twilio_from',        from);
   localStorage.setItem('twilio_to',          to);
   S.twilio.accountSid = sid;
-  S.twilio.authToken  = tok;
+  S.twilio.authToken  = '';
   S.twilio.from       = from;
   S.twilio.to         = to;
   showToast('✅ Twilio credentials saved');
@@ -2073,6 +2086,7 @@ function addSymbol(sec){
   var inp=document.getElementById('newSymInput'); if(!inp) return;
   var val=inp.value.trim().toUpperCase();
   if(!val){showToast('Enter a symbol');return;}
+  if(!/^\^?[A-Z0-9][A-Z0-9&._-]{0,29}$/.test(val)){showToast('Use an NSE ticker, e.g. HDFCBANK or M&M');return;}
   if(userSyms[sec].indexOf(val)!==-1){showToast(val+' already added');return;}
   userSyms[sec].push(val);
   if(sec!=='ALL'&&userSyms['ALL'].indexOf(val)===-1) userSyms['ALL'].push(val);
@@ -2213,7 +2227,7 @@ function renderScanner(){
   var modal='';
   if(S.modal){
     var chips=userSyms[sec].map(function(s){
-      return '<div class="chip">'+s+'<span class="chip-x" onclick="removeSymbol(\''+sec+'\',\''+s+'\')">×</span></div>';
+      return '<div class="chip">'+escHtml(s)+'<span class="chip-x" onclick="removeSymbol(\''+jsq(sec)+'\',\''+jsq(s)+'\')">×</span></div>';
     }).join('');
     modal='<div class="backdrop" onclick="if(event.target===this){S.modal=false;render();}">'
       +'<div class="modal"><div class="modal-handle"></div>'
@@ -2234,7 +2248,7 @@ function sigCard(s){
   var regime = marketRegime();
   var suppressed = !regime.bullish && (s.classification==='elite'||s.classification==='strong');
   var srcCls = s.source||'yahoo';
-  return '<div class="sig-card" onclick="openDetail(\''+s.symbol+'\')">'
+  return '<div class="sig-card" onclick="openDetail(\''+jsq(s.symbol)+'\')">'
     +'<div class="score-badge" style="background:'+CLS_DIM[s.classification]+'">'
       +'<div class="score-num" style="color:'+CLS_COLOR[s.classification]+'">'+s.score+'</div>'
       +'<div class="score-tag" style="color:'+CLS_COLOR[s.classification]+'">'+CLS_LABEL[s.classification]+'</div>'
@@ -2613,10 +2627,10 @@ function renderAnalyze(){
       +picks.map(function(sym){
         var r = S.results[sym];
         var badge = r ? '<span style="margin-left:5px;font-size:12px;font-weight:700;color:'+CLS_COLOR[r.classification]+'">'+(r.score)+'</span>' : '';
-        return '<button onclick="startAnalyze(\''+sym+'\')" '
+        return '<button onclick="startAnalyze(\''+jsq(sym)+'\')" '
           +'style="display:flex;align-items:center;padding:8px 14px;background:var(--bg3);border:0.5px solid var(--border2);'
           +'border-radius:20px;color:var(--txt2);font-size:12px;font-family:DM Mono,monospace;cursor:pointer;gap:4px">'
-          +sym+badge+'</button>';
+          +escHtml(sym)+badge+'</button>';
       }).join('')
       +'</div>'
       +'<div style="background:var(--bg2);border:0.5px solid var(--border);border-radius:var(--rl);padding:18px">'
@@ -2814,7 +2828,7 @@ function renderSetup(){
     var stLbl=c.ok?(c.src==='yahoo'?'Fallback':'✓ Active'):'⚠ Fallback';
     return '<div class="chain-row">'
       +'<div class="chain-num">'+c.num+'</div>'
-      +'<div class="chain-info"><div class="chain-name">'+c.name+'</div><div class="chain-desc">'+c.lbl+'</div></div>'
+      +'<div class="chain-info"><div class="chain-name">'+c.name+'</div><div class="chain-desc">'+escHtml(c.lbl)+'</div></div>'
       +'<div class="chain-status '+stCls+'">'+stLbl+'</div></div>';
   }).join('');
 
@@ -2877,9 +2891,9 @@ function renderSetup(){
       +(S.sources.kite.connected
         ?'<div style="display:flex;align-items:center;gap:8px;padding:10px 14px;background:var(--green-dim);border-radius:var(--r);margin-bottom:14px">'
           +'<div style="width:8px;height:8px;border-radius:50%;background:var(--green)"></div>'
-          +'<span style="font-size:13px;color:var(--green);font-weight:600">Connected'+(S.sources.kite.userName?' as '+S.sources.kite.userName:'')+'</span></div>'
+          +'<span style="font-size:13px;color:var(--green);font-weight:600">Connected'+(S.sources.kite.userName?' as '+escHtml(S.sources.kite.userName):'')+'</span></div>'
         :'<div style="font-size:12.5px;color:var(--amber);background:var(--amber-dim);padding:10px 14px;border-radius:var(--r);margin-bottom:14px">'
-          +(S.sources.kite.error||'Not connected')+' — using fallback</div>')
+          +escHtml(S.sources.kite.error||'Not connected')+' — using fallback</div>')
       +'<button class="full-btn" onclick="fetchKiteToken()" style="margin-bottom:0">↺ Refresh Kite token</button>'
     +'</div>'
 
@@ -2904,7 +2918,7 @@ function renderSetup(){
       +'<div class="field-row"><label class="field-label">Account SID</label>'
         +'<input class="field-input" id="twilioSid" type="password" placeholder="ACxxxxxxxx" value="'+escHtml(S.twilio.accountSid)+'"></div>'
       +'<div class="field-row"><label class="field-label">Auth Token</label>'
-        +'<input class="field-input" id="twilioToken" type="password" placeholder="auth_token" value="'+escHtml(S.twilio.authToken)+'"></div>'
+        +'<input class="field-input" id="twilioToken" type="password" placeholder="Set TWILIO_AUTH_TOKEN in Vercel — not stored here" value=""></div>'
       +'<div class="field-row"><label class="field-label">From (Twilio WhatsApp)</label>'
         +'<input class="field-input" id="twilioFrom" type="text" placeholder="whatsapp:+14155238886" value="'+escHtml(S.twilio.from)+'"></div>'
       +'<div class="field-row" style="margin-bottom:12px"><label class="field-label">To (your WhatsApp)</label>'
@@ -3053,7 +3067,7 @@ function renderDtCard(sym, q) {
     // Paper Trade buy button
     +(setup.entry && setup.stop
       ? '<div style="padding:8px 10px 10px">'
-          +'<button onclick="paperBuy(\''+escHtml(sym)+'\','+setup.entry+','+(setup.stop||0)+','+(setup.target||0)+',\''+setup.type+'\')" '
+          +'<button onclick="paperBuy(\''+jsq(sym)+'\','+jsn(setup.entry)+','+jsn(setup.stop)+','+jsn(setup.target)+',\''+jsq(setup.type)+'\')" '
             +'style="width:100%;padding:8px;border-radius:7px;border:0.5px solid var(--accent);background:rgba(61,255,160,.07);color:var(--accent);font-size:12px;font-weight:700;cursor:pointer;font-family:\'DM Mono\',monospace">📋 Paper Buy @ ₹'+Math.round(setup.entry)+'</button>'
         +'</div>'
       : '')
@@ -3172,10 +3186,10 @@ async function fetchDayData() {
   var syms = ['NIFTY50'].concat(scannedSyms.length ? scannedSyms : DEFAULT_SYMS);
 
   var kiteToken = S.sources.kite.connected && S.sources.kite.token ? S.sources.kite.token : null;
-  var url = '/api/quote?symbols=' + syms.join(',') + (kiteToken ? '&kiteToken=' + encodeURIComponent(kiteToken) : '');
+  var url = '/api/quote?symbols=' + encodeURIComponent(syms.join(','));
 
   try {
-    var res  = await fetch(url);
+    var res  = await fetch(url, { headers: kiteToken ? { 'X-Kite-Token': kiteToken } : {} });
     if (!res.ok) {
       var errText = await res.text();
       throw new Error('HTTP ' + res.status + ': ' + errText.slice(0, 120));
@@ -3214,7 +3228,7 @@ async function fetchStrategyData() {
   var syms = ['NIFTY50'].concat(scannedSyms.length ? scannedSyms : DEFAULT_SYMS);
 
   try {
-    var res  = await fetch('/api/intraday?symbols=' + syms.join(','));
+    var res  = await fetch('/api/intraday?symbols=' + encodeURIComponent(syms.join(',')));
     if (!res.ok) throw new Error('HTTP ' + res.status);
     var json = await res.json();
     if (!json.ok) throw new Error(json.error || 'Intraday API error');
@@ -3376,7 +3390,7 @@ function renderStrategyCard(sym, d) {
     // Paper Buy button (only for Long Breakout — we're long-only in paper)
     +(sig.dir === 'long' && sig.entry && sig.stop
       ? '<div style="padding:8px 10px;border-top:0.5px solid var(--border)">'
-          +'<button onclick="paperBuy(\''+escHtml(sym)+'\','+sig.entry+','+sig.stop+','+(sig.target||0)+',\'ORB Long\')" '
+          +'<button onclick="paperBuy(\''+jsq(sym)+'\','+jsn(sig.entry)+','+jsn(sig.stop)+','+jsn(sig.target)+',\'ORB Long\')" '
             +'style="width:100%;padding:8px;border-radius:7px;border:0.5px solid var(--accent);background:rgba(61,255,160,.07);color:var(--accent);font-size:12px;font-weight:700;cursor:pointer;font-family:\'DM Mono\',monospace">📋 Paper Buy ORB Long @ ₹'+Math.round(sig.entry)+'</button>'
         +'</div>'
       : '')
@@ -3739,9 +3753,9 @@ async function fetchPaperQuotes() {
   var syms = S.paper.positions.map(function(p){ return p.sym; });
   if (!syms.length) { stopPaperLiveFeed(); return; }
   var kiteToken = S.sources.kite.connected && S.sources.kite.token ? S.sources.kite.token : null;
-  var url = '/api/quote?symbols=' + syms.join(',') + (kiteToken ? '&kiteToken=' + encodeURIComponent(kiteToken) : '');
+  var url = '/api/quote?symbols=' + encodeURIComponent(syms.join(','));
   try {
-    var res = await fetch(url);
+    var res = await fetch(url, { headers: kiteToken ? { 'X-Kite-Token': kiteToken } : {} });
     var json = await res.json();
     if (!json.ok) return;
     var quotes = json.quotes || {};
@@ -3888,14 +3902,14 @@ function renderPaperTrading() {
           +'</div>'
           // Action buttons
           +'<div style="display:flex;gap:8px;padding:10px 14px;border-top:1px solid var(--border)">'
-            +'<button onclick="paperClose('+pos.id+','+ltp+',\'Manual\')" '
+            +'<button onclick="paperClose('+jsn(pos.id)+','+jsn(ltp)+',\'Manual\')" '
               +'style="flex:1;padding:7px;border-radius:7px;border:0.5px solid var(--border);background:var(--bg3);color:var(--txt2);font-size:12px;font-weight:600;cursor:pointer">Close @ ₹'+fmt(ltp)+'</button>'
             +(pos.stop
-              ? '<button onclick="paperClose('+pos.id+','+pos.stop+',\'Stop Loss\')" '
+              ? '<button onclick="paperClose('+jsn(pos.id)+','+jsn(pos.stop)+',\'Stop Loss\')" '
                   +'style="flex:1;padding:7px;border-radius:7px;border:0.5px solid var(--red);background:rgba(248,113,113,.08);color:var(--red);font-size:12px;font-weight:600;cursor:pointer">Hit SL ₹'+Math.round(pos.stop)+'</button>'
               : '')
             +(pos.target
-              ? '<button onclick="paperClose('+pos.id+','+pos.target+',\'Target Hit\')" '
+              ? '<button onclick="paperClose('+jsn(pos.id)+','+jsn(pos.target)+',\'Target Hit\')" '
                   +'style="flex:1;padding:7px;border-radius:7px;border:0.5px solid var(--green);background:var(--green-dim);color:var(--green);font-size:12px;font-weight:600;cursor:pointer">Hit TP ₹'+Math.round(pos.target)+'</button>'
               : '')
           +'</div>'

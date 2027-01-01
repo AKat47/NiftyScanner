@@ -15,6 +15,7 @@
 const https  = require('https');
 const crypto = require('crypto');
 const { MongoClient } = require('mongodb');
+const { isValidSymbol } = require('./_lib/security');
 
 // ── MongoDB connection (reused across warm invocations) ────────────────────
 let _mongoClient = null;
@@ -175,6 +176,7 @@ module.exports = async (req, res) => {
 
   const { symbol, from, to, force } = req.query;
   if (!symbol) return res.status(400).json({ error: 'symbol required' });
+  if (!isValidSymbol(symbol)) return res.status(400).json({ error: 'invalid symbol' });
 
   const today    = istDateString();
   const cacheKey = symbol + '_' + istCacheKey(); // hourly key

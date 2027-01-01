@@ -1,5 +1,8 @@
 // netlify/functions/yahoo.mjs — Yahoo Finance proxy (no auth needed)
 
+// NSE tickers (TCS, M&M, BAJAJ-AUTO), index aliases and qualified tickers (INFY.NS, ^NSEI).
+const SYMBOL_RE = /^\^?[A-Z0-9][A-Z0-9&._-]{0,29}$/i;
+
 export default async (req) => {
   const url    = new URL(req.url);
   const symbol = url.searchParams.get('symbol');
@@ -7,6 +10,7 @@ export default async (req) => {
   const to     = url.searchParams.get('to');
 
   if (!symbol) return Response.json({ error: 'symbol required' }, { status: 400 });
+  if (!SYMBOL_RE.test(symbol)) return Response.json({ error: 'invalid symbol' }, { status: 400 });
 
   const ticker  = symbol.includes('.') ? symbol : symbol + '.NS';
   const fromTs  = from ? Math.floor(new Date(from).getTime() / 1000) : Math.floor(Date.now() / 1000) - 400 * 86400;

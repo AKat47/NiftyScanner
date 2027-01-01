@@ -41,6 +41,22 @@ describe('api/angel', () => {
     expect((await call(handler, { query: {} })).statusCode).toBe(400);
   });
 
+  it('rejects a missing or malformed history symbol without logging in', async () => {
+    const calls = mockHttps(() => ({ body: {} }));
+    for (const symbol of [undefined, 'TCS"}', 'A'.repeat(31)]) {
+      const res = await call(handler, { query: { action: 'history', symbol, from: '2025-01-01', to: '2025-01-31' } });
+      expect(res.statusCode).toBe(400);
+    }
+    expect(calls).toHaveLength(0);
+  });
+
+  it('does not echo the raw broker login response to the caller', async () => {
+    angelApi({ login: () => ({ body: { message: 'Invalid password', errorcode: 'AB1011', data: { internal: 'do-not-leak' } } }) });
+    const res = await call(handler, { query: { action: 'auth' } });
+    expect(res.body.error).toBe('Invalid password (AB1011)');
+    expect(res.body.error).not.toContain('do-not-leak');
+  });
+
   it.each(['ANGEL_API_KEY', 'ANGEL_CLIENT_ID', 'ANGEL_PASSWORD', 'ANGEL_TOTP_SECRET'])('names the missing %s', async (k) => {
     env({ [k]: undefined });
     const res = await call(handler, { query: { action: 'auth' } });

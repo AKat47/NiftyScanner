@@ -11,6 +11,7 @@
 //   candles: [{ t, o, h, l, c, v }]  (15-min bars, epoch seconds)
 
 const https = require('https');
+const { parseSymbols } = require('./_lib/security');
 const CONCURRENCY = 6;
 const OVERRIDES = { 'NIFTY50': '^NSEI', 'SENSEX': '^BSESN' };
 
@@ -114,8 +115,9 @@ module.exports = async (req, res) => {
   if (req.method === 'OPTIONS') return res.status(200).end();
 
   const { symbols: symsParam } = req.query;
-  if (!symsParam) return res.status(400).json({ error: 'symbols required' });
-  const symbols = symsParam.split(',').map(s => s.trim()).filter(Boolean);
+  const parsed = parseSymbols(symsParam);
+  if (parsed.error) return res.status(400).json({ error: parsed.error });
+  const symbols = parsed.symbols;
 
   const raw = await withConcurrency(symbols, fetchIntradayOne, CONCURRENCY);
   const data = {};

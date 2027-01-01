@@ -4,10 +4,13 @@ import auth from '../../netlify/functions/auth.mjs';
 import { setNetlifyEnv, req } from '../helpers/netlify.mjs';
 import { jsonResponse, RFC_TOTP_SECRET, RFC_TOTP_VECTORS } from '../helpers/fixtures.mjs';
 
+const APP_KEY = 'test-app-secret';
 const ENV = {
   KITE_API_KEY: 'test-key', KITE_API_SECRET: 'test-secret', KITE_USER_ID: 'AB1234',
-  KITE_PASSWORD: 'test-password', KITE_TOTP_SECRET: RFC_TOTP_SECRET,
+  KITE_PASSWORD: 'test-password', KITE_TOTP_SECRET: RFC_TOTP_SECRET, APP_SECRET: APP_KEY,
 };
+// Every authorised call sends the app key.
+const authReq = () => req('/api/auth', { headers: { 'X-App-Key': APP_KEY } });
 
 function happyFetch() {
   fetch.mockImplementation(async (url) => {
@@ -21,9 +24,24 @@ function happyFetch() {
 beforeEach(() => setNetlifyEnv(ENV));
 
 describe('netlify auth (Kite TOTP login)', () => {
+  it('fails closed when APP_SECRET is not configured', async () => {
+    setNetlifyEnv({ ...ENV, APP_SECRET: undefined });
+    const res = await auth(authReq());
+    expect(res.status).toBe(401);
+    expect((await res.json()).error).toBe('APP_SECRET env var not set on the server');
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it.each([[undefined], ['wrong'], ['test-app-secreX']])('rejects a bad app key (%s) without contacting Kite', async (k) => {
+    const res = await auth(req('/api/auth', { headers: k ? { 'X-App-Key': k } : {} }));
+    expect(res.status).toBe(401);
+    expect(await res.json()).not.toHaveProperty('access_token');
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it('fails fast when env vars are missing', async () => {
     setNetlifyEnv({ ...ENV, KITE_TOTP_SECRET: undefined });
-    const res = await auth(req('/api/auth'));
+    const res = await auth(authReq());
     expect(res.status).toBe(500);
     expect((await res.json()).error).toBe('Kite env vars not configured');
     expect(fetch).not.toHaveBeenCalled();
@@ -31,7 +49,7 @@ describe('netlify auth (Kite TOTP login)', () => {
 
   it('runs login -> 2FA -> session and returns the access token', async () => {
     happyFetch();
-    const res = await auth(req('/api/auth'));
+    const res = await auth(authReq());
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ access_token: 'acc-1', user_name: 'Test User' });
     expect(fetch.mock.calls.map((c) => c[0])).toEqual([
@@ -49,7 +67,7 @@ describe('netlify auth (Kite TOTP login)', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(t * 1000);
     happyFetch();
-    await auth(req('/api/auth'));
+    await auth(authReq());
     const twofa = new URLSearchParams(fetch.mock.calls[1][1].body.toString());
     expect(twofa.get('twofa_value')).toBe(code);
     expect(twofa.get('request_id')).toBe('req-1');
@@ -60,7 +78,7 @@ describe('netlify auth (Kite TOTP login)', () => {
     const orig = fetch.getMockImplementation();
     fetch.mockImplementation(async (url, init) =>
       url.endsWith('/session/token') ? jsonResponse({ data: { access_token: 'acc-1' } }) : orig(url, init));
-    expect((await (await auth(req('/api/auth'))).json()).user_name).toBe('AB1234');
+    expect((await (await auth(authReq())).json()).user_name).toBe('AB1234');
   });
 
   it.each([
@@ -71,7 +89,7 @@ describe('netlify auth (Kite TOTP login)', () => {
     happyFetch();
     const orig = fetch.getMockImplementation();
     fetch.mockImplementation(async (url, init) => (url.endsWith(step) ? jsonResponse(payload) : orig(url, init)));
-    const res = await auth(req('/api/auth'));
+    const res = await auth(authReq());
     expect(res.status).toBe(500);
     expect((await res.json()).error).toBe(msg);
   });

@@ -33,6 +33,17 @@ describe('api/scan (batch)', () => {
     expect((await call(handler, {})).statusCode).toBe(400);
   });
 
+  it.each([
+    ['a malformed symbol', 'TCS,{"$gt":""}'],
+    ['too many symbols', Array.from({ length: 501 }, (_, i) => 'S' + i).join(',')],
+  ])('rejects %s before touching MongoDB or any provider', async (_, symbols) => {
+    const calls = providers();
+    const res = await call(handler, { query: { symbols, from: '2025-01-01', to: '2025-01-31' } });
+    expect(res.statusCode).toBe(400);
+    expect(calls).toHaveLength(0);
+    expect(fakeMongo.clients).toHaveLength(0);
+  });
+
   it('returns cache hits without any provider calls and fetches only misses', async () => {
     await fakeMongo.collection('candles').updateOne({ _id: 'TCS_' + HOUR },
       { $set: { symbol: 'TCS', candles: [[9]], source: 'angel' } }, { upsert: true });
@@ -101,6 +112,14 @@ describe('api/candles (single symbol)', () => {
 
   it('requires a symbol', async () => {
     expect((await call(handler, {})).statusCode).toBe(400);
+  });
+
+  it('rejects a malformed symbol before touching MongoDB', async () => {
+    const calls = providers();
+    const res = await call(handler, { query: { symbol: 'TCS_2026-12-28-10\u0000', from: '2025-01-01', to: '2025-01-31' } });
+    expect(res.statusCode).toBe(400);
+    expect(calls).toHaveLength(0);
+    expect(fakeMongo.clients).toHaveLength(0);
   });
 
   it('uses an hourly IST cache key', async () => {

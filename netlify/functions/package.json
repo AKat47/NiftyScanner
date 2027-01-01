@@ -1,6 +1,6 @@
 {
   "type": "module",
   "dependencies": {
-    "mongodb": "^6.5.0"
+    "mongodb": "^7.10.1"
   }
 }

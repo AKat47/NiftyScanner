@@ -2,6 +2,7 @@
 // No credentials needed — uses public Yahoo Finance v8 chart API
 
 const https = require('https');
+const { isValidSymbol } = require('./_lib/security');
 
 function httpsGet(url) {
   return new Promise((resolve, reject) => {
@@ -33,6 +34,7 @@ module.exports = async (req, res) => {
 
   const { symbol, from, to } = req.query;
   if (!symbol) return res.status(400).json({ error: 'symbol required' });
+  if (!isValidSymbol(symbol)) return res.status(400).json({ error: 'invalid symbol' });
 
   // Yahoo uses SYMBOL.NS for NSE stocks
   const ticker = symbol.includes('.') ? symbol : symbol + '.NS';

@@ -20,6 +20,7 @@
 const https  = require('https');
 const crypto = require('crypto');
 const { MongoClient } = require('mongodb');
+const { parseSymbols } = require('./_lib/security');
 
 // ── MongoDB ────────────────────────────────────────────────────────────────
 let _mongoClient = null;
@@ -186,9 +187,9 @@ module.exports = async (req, res) => {
   if (req.method === 'OPTIONS') return res.status(200).end();
 
   const { symbols: symsParam, from, to, force } = req.query;
-  if (!symsParam) return res.status(400).json({ error: 'symbols required' });
-
-  const symbols = symsParam.split(',').map(s => s.trim()).filter(Boolean);
+  const parsed = parseSymbols(symsParam);
+  if (parsed.error) return res.status(400).json({ error: parsed.error });
+  const symbols = parsed.symbols;
   const today   = istDateString();
   const hourKey = istCacheKey();
   const forceRefresh = force === '1';
