@@ -3,6 +3,7 @@
 
 const https  = require('https');
 const crypto = require('crypto');
+const { isValidSymbol } = require('./_lib/security');
 
 // ── HTTP helpers ───────────────────────────────────────────
 function httpsPost(hostname, path, body, headers) {
@@ -135,9 +136,11 @@ async function getJwt() {
     if (!msg.includes('totp') && !msg.includes('otp')) break; // non-TOTP error, don't retry
   }
 
+  // Only the message and error code go back to the (public) caller; the raw
+  // broker response is not echoed.
   const errMsg  = lastBody?.message  || 'Login failed';
   const errCode = lastBody?.errorcode || '';
-  throw new Error(`${errMsg}${errCode ? ' (' + errCode + ')' : ''} — Full: ${JSON.stringify(lastBody)}`);
+  throw new Error(`${errMsg}${errCode ? ' (' + errCode + ')' : ''}`);
 }
 
 // ── Main handler ───────────────────────────────────────────
@@ -158,6 +161,7 @@ module.exports = async (req, res) => {
 
     // ── history: fetch daily candles ───────────────────────
     if (action === 'history') {
+      if (!isValidSymbol(symbol)) return res.status(400).json({ ok: false, error: 'valid symbol required' });
       const tok   = await getJwt();
       const token = await resolveToken(symbol);
       if (!token) throw new Error(`Symbol "${symbol}" not found in Angel One instruments master. Use exact NSE ticker e.g. RELIANCE`);
@@ -175,7 +179,8 @@ module.exports = async (req, res) => {
       );
 
       if (!hist.data?.length) {
-        throw new Error(`No candle data for ${symbol} — Angel One response: ${JSON.stringify(hist)}`);
+        const why = hist?.message || hist?.errorcode || 'empty response';
+        throw new Error(`No candle data for ${symbol} — Angel One: ${why}`);
       }
       // Angel returns [timestamp, open, high, low, close, volume]
       return res.json({ ok: true, candles: hist.data });

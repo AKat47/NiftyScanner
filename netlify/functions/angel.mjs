@@ -4,6 +4,9 @@
 import https from 'https';
 import crypto from 'crypto';
 
+// NSE tickers (TCS, M&M, BAJAJ-AUTO), index aliases and qualified tickers (INFY.NS, ^NSEI).
+const SYMBOL_RE = /^\^?[A-Z0-9][A-Z0-9&._-]{0,29}$/i;
+
 function httpsPost(hostname, path, body, headers) {
   return new Promise((resolve, reject) => {
     const payload = JSON.stringify(body);
@@ -70,6 +73,7 @@ export default async (req) => {
     }
 
     if (action === 'history') {
+      if (!symbol || !SYMBOL_RE.test(symbol)) return Response.json({ error: 'valid symbol required' }, { status: 400 });
       const apiKey = Netlify.env.get('ANGEL_API_KEY');
       const tok    = await getAngelToken();
       const hdrs   = { 'Content-Type':'application/json','Accept':'application/json',

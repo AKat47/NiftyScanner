@@ -10,17 +10,40 @@
 //
 // Example: GET /api/kite/quote?i=NSE:RELIANCE
 //   → GET https://api.kite.trade/quote?i=NSE:RELIANCE
+//
+// Read-only: only GET is forwarded (the front end only reads instruments and
+// candles). Order-placing methods are refused so a leaked page script cannot
+// use a stored Kite token to trade through this proxy.
 
 const https = require('https');
+
+const KITE_HOST = 'api.kite.trade';
+
+// Builds the upstream URL from the incoming one, or returns null if the path
+// would leave api.kite.trade. The kiteToken query param is never forwarded.
+function upstreamUrl(rawUrl) {
+  const stripped = String(rawUrl || '/').replace(/^\/api\/kite/, '') || '/';
+  if (!stripped.startsWith('/') && !stripped.startsWith('?')) return null;
+  let u;
+  try { u = new URL('https://' + KITE_HOST + (stripped.startsWith('?') ? '/' + stripped : stripped)); }
+  catch { return null; }
+  if (u.hostname !== KITE_HOST || u.username || u.password || u.port) return null;
+  if (u.searchParams.has('kiteToken')) u.searchParams.delete('kiteToken');
+  return u;
+}
 
 module.exports = async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Headers', '*');
   if (req.method === 'OPTIONS') return res.status(200).end();
+  if ((req.method || 'GET') !== 'GET') {
+    res.setHeader('Allow', 'GET, OPTIONS');
+    return res.status(405).json({ error: 'Method not allowed: this proxy is read-only' });
+  }
 
-  // Resolve the upstream Kite path by stripping /api/kite prefix
-  const rawUrl = req.url || '/';
-  const kitePath = rawUrl.replace(/^\/api\/kite/, '') || '/';
+  // Resolve the upstream Kite URL by stripping the /api/kite prefix
+  const u = upstreamUrl(req.url);
+  if (!u) return res.status(400).json({ error: 'Invalid Kite path' });
 
   // Resolve access token: header first, then query param
   const headerToken = req.headers['x-access-token'];
@@ -31,21 +54,17 @@ module.exports = async (req, res) => {
     return res.status(401).json({ error: 'Missing Kite token. Provide X-Access-Token header or kiteToken query param.' });
   }
 
-  const upstreamUrl = 'https://api.kite.trade' + kitePath;
-
   try {
     const data = await new Promise((resolve, reject) => {
-      const u = new URL(upstreamUrl);
       const options = {
-        hostname: u.hostname,
+        hostname: KITE_HOST,
         path:     u.pathname + u.search,
-        method:   req.method || 'GET',
+        method:   'GET',
         headers: {
           'X-Kite-Version': '3',
           'Authorization':  'token ' + token,
           'User-Agent':     'NiftyScanner/1.0',
-          'Accept':         'application/json',
-          'Content-Type':   'application/json'
+          'Accept':         'application/json'
         }
       };
 
@@ -62,12 +81,6 @@ module.exports = async (req, res) => {
       });
 
       proxyReq.on('error', reject);
-
-      // Forward request body for POST/PUT
-      if (req.method === 'POST' || req.method === 'PUT') {
-        if (req.body) proxyReq.write(JSON.stringify(req.body));
-      }
-
       proxyReq.end();
     });
 

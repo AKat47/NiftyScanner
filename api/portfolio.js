@@ -5,18 +5,25 @@
 // Required env vars: MONGODB_URI, APP_SECRET
 // Every request must send header  X-App-Key: <APP_SECRET>
 
-const crypto = require('crypto');
 const { MongoClient } = require('mongodb');
+const { checkAppKey } = require('./_lib/security');
 
-// Returns an error string if the request lacks the right app key, else null.
-// Fails closed: if APP_SECRET isn't set, nobody gets in.
-function checkAppKey(req) {
-  const secret = process.env.APP_SECRET;
-  if (!secret) return 'APP_SECRET env var not set on the server';
-  const given = Buffer.from(String(req.headers['x-app-key'] || ''));
-  const want  = Buffer.from(secret);
-  if (given.length !== want.length || !crypto.timingSafeEqual(given, want)) {
-    return 'Invalid or missing app key';
+const MAX_ITEMS = 5000; // positions / trades kept per portfolio
+
+// Returns an error string if the portfolio body has the wrong shape, else null.
+function validatePortfolio(body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return 'Body must be a JSON object';
+  for (const k of ['positions', 'trades']) {
+    if (body[k] === undefined) continue;
+    if (!Array.isArray(body[k])) return k + ' must be an array';
+    if (body[k].length > MAX_ITEMS) return k + ' has too many entries (max ' + MAX_ITEMS + ')';
+    if (body[k].some(x => !x || typeof x !== 'object' || Array.isArray(x))) return k + ' entries must be objects';
+  }
+  for (const k of ['cash', 'capital']) {
+    if (body[k] != null && !Number.isFinite(body[k])) return k + ' must be a number';
+  }
+  for (const k of ['autoTrade', 'scannerAuto']) {
+    if (body[k] !== undefined && typeof body[k] !== 'boolean') return k + ' must be a boolean';
   }
   return null;
 }
@@ -56,7 +63,14 @@ module.exports = async (req, res) => {
 
     // ── POST: save portfolio ───────────────────────────────────────────────
     if (req.method === 'POST') {
-      const body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
+      let body;
+      try {
+        body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
+      } catch {
+        return res.status(400).json({ ok: false, error: 'Invalid JSON body' });
+      }
+      const invalid = validatePortfolio(body);
+      if (invalid) return res.status(400).json({ ok: false, error: invalid });
       const { positions, trades, cash, capital, autoTrade, scannerAuto } = body;
 
       await col.updateOne(

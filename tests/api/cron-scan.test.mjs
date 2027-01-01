@@ -31,6 +31,17 @@ describe('api/cron-scan', () => {
     expect(res.statusCode).toBe(401);
   });
 
+  it('fails closed when CRON_SECRET is not configured', async () => {
+    env({ CRON_SECRET: undefined });
+    await savePortfolio({ cash: 0, positions: [{ id: 'a', sym: 'TCS', entry: 100, stop: 95, qty: 1 }] });
+    const calls = mockHttps(() => ({ body: spark({ TCS: 90 }) }));
+    const res = await call(handler, { headers: {} });
+    expect(res.statusCode).toBe(401);
+    expect(res.body.error).toBe('CRON_SECRET env var not set on the server');
+    expect(calls).toHaveLength(0);
+    expect(fakeMongo.collection('paper_portfolio').docs.get('default').portfolio.positions).toHaveLength(1);
+  });
+
   it('skips outside market hours', async () => {
     vi.setSystemTime(CLOSED);
     expect((await cron()).body).toEqual({ ok: true, skipped: true, reason: 'Market closed' });

@@ -8,12 +8,14 @@
 //
 // Query params:
 //   symbols   — comma-separated NSE symbols, e.g. NIFTY50,TCS,RELIANCE
-//   kiteToken — "apiKey:accessToken" string from Kite Connect  (optional)
+//   kiteToken — "apiKey:accessToken" string from Kite Connect  (optional, legacy;
+//               prefer the X-Kite-Token header so the token stays out of URLs/logs)
 //
 // Response per symbol:
 //   { ltp, open, high, low, pdc, volume, change, source }
 
 const https = require('https');
+const { parseSymbols } = require('./_lib/security');
 
 const YAHOO_OVERRIDE = { 'NIFTY50': '^NSEI', 'SENSEX': '^BSESN' };
 const CONCURRENCY = 8;
@@ -110,7 +112,7 @@ async function fetchYahooQuotes(symbols) {
 
 // ── Kite Connect quote ─────────────────────────────────────────────────────────
 async function fetchKiteQuotes(symbols, kiteToken) {
-  const qs = symbols.map(s => 'i=NSE:' + s).join('&');
+  const qs = symbols.map(s => 'i=' + encodeURIComponent('NSE:' + s).replace(/%3A/g, ':')).join('&');
   const data = await httpsGet(
     `https://api.kite.trade/quote?${qs}`,
     { 'X-Kite-Version': '3', 'Authorization': 'token ' + kiteToken }
@@ -140,9 +142,11 @@ module.exports = async (req, res) => {
   res.setHeader('Access-Control-Allow-Headers', '*');
   if (req.method === 'OPTIONS') return res.status(200).end();
 
-  const { symbols: symsParam, kiteToken } = req.query;
-  if (!symsParam) return res.status(400).json({ error: 'symbols required' });
-  const symbols = symsParam.split(',').map(s => s.trim()).filter(Boolean);
+  const { symbols: symsParam } = req.query;
+  const kiteToken = req.headers['x-kite-token'] || req.query.kiteToken;
+  const parsed = parseSymbols(symsParam);
+  if (parsed.error) return res.status(400).json({ error: parsed.error });
+  const symbols = parsed.symbols;
 
   try {
     let quotes;

@@ -17,6 +17,9 @@ import { MongoClient } from 'mongodb';
 import crypto from 'crypto';
 import https from 'https';
 
+// NSE tickers (TCS, M&M, BAJAJ-AUTO), index aliases and qualified tickers (INFY.NS, ^NSEI).
+const SYMBOL_RE = /^\^?[A-Z0-9][A-Z0-9&._-]{0,29}$/i;
+
 // ── MongoDB connection (reused across warm invocations) ────────────────────
 let _mongoClient = null;
 
@@ -168,6 +171,7 @@ export default async (req) => {
   const force  = url.searchParams.get('force') === '1';
 
   if (!symbol) return Response.json({ error: 'symbol required' }, { status: 400 });
+  if (!SYMBOL_RE.test(symbol)) return Response.json({ error: 'invalid symbol' }, { status: 400 });
 
   const today    = istDateString();
   const cacheKey = symbol + '_' + today;

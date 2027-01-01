@@ -34,6 +34,13 @@ describe('api/yahoo', () => {
     expect(calls[0].path).toContain('/v8/finance/chart/INFY.NS?interval=1d&period1=1735689600&period2=1735776000');
   });
 
+  it('rejects malformed symbols without contacting Yahoo', async () => {
+    const calls = mockHttps(() => ({ body: yahooEmpty }));
+    const res = await call(handler, { query: { symbol: 'TCS/../../v7?x=' } });
+    expect(res.statusCode).toBe(400);
+    expect(calls).toHaveLength(0);
+  });
+
   it('returns 500 when Yahoo has no data', async () => {
     mockHttps(() => ({ body: yahooEmpty }));
     const res = await call(handler, { query: { symbol: 'XX' } });
@@ -66,12 +73,34 @@ describe('api/proxy (Kite reverse proxy)', () => {
     expect(calls[0].headers.Authorization).toBe('token k:t');
   });
 
-  it('accepts the token as a query param and forwards POST bodies', async () => {
-    const calls = mockHttps(() => ({ status: 201, body: { ok: 1 } }));
-    const res = await call(handler, { method: 'POST', url: '/api/kite/x', query: { kiteToken: 'k:q' }, body: { a: 1 } });
-    expect(res.statusCode).toBe(201);
+  it('accepts the token as a query param but never forwards it upstream', async () => {
+    const calls = mockHttps(() => ({ status: 200, body: { ok: 1 } }));
+    const res = await call(handler, { url: '/api/kite/instruments/NSE?kiteToken=k%3Aq&x=1', query: { kiteToken: 'k:q', x: '1' } });
+    expect(res.statusCode).toBe(200);
     expect(calls[0].headers.Authorization).toBe('token k:q');
-    expect(JSON.parse(calls[0].body)).toEqual({ a: 1 });
+    expect(calls[0].path).toBe('/instruments/NSE?x=1');
+    expect(calls[0].path).not.toContain('kiteToken');
+  });
+
+  it.each(['POST', 'PUT', 'DELETE', 'PATCH'])('is read-only: refuses %s without contacting Kite', async (method) => {
+    const calls = mockHttps(() => ({ status: 200, body: {} }));
+    const res = await call(handler, { method, url: '/api/kite/orders/regular', headers: { 'x-access-token': 'k:t' }, body: { a: 1 } });
+    expect(res.statusCode).toBe(405);
+    expect(calls).toHaveLength(0);
+  });
+
+  it.each(['/api/kite@evil.example/x', '/api/kite.evil.example/x', '/api/kite:8080/x'])(
+    'never leaves api.kite.trade (%s)', async (url) => {
+      const calls = mockHttps(() => ({ status: 200, body: {} }));
+      const res = await call(handler, { url, headers: { 'x-access-token': 'k:t' } });
+      expect(res.statusCode).toBe(400);
+      expect(calls).toHaveLength(0);
+    });
+
+  it('keeps protocol-relative looking paths on api.kite.trade', async () => {
+    const calls = mockHttps(() => ({ status: 200, body: {} }));
+    await call(handler, { url: '/api/kite//evil.example/x', headers: { 'x-access-token': 'k:t' } });
+    expect(calls[0].hostname).toBe('api.kite.trade');
   });
 
   it('passes through upstream status and non-JSON bodies', async () => {

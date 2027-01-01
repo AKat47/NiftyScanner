@@ -1,15 +1,18 @@
 // api/cron-scan.js — Server-side cron: check paper positions, close on stop/target, alert via WhatsApp
 //
-// Called by Vercel Cron every minute during market hours (configured in vercel.json)
+// Meant to be called every minute during market hours by a scheduler (Vercel Cron
+// or an external cron service). Note: vercel.json does not define a "crons" entry.
 // Works entirely without a browser — reads/writes portfolio from MongoDB, prices from Yahoo
 //
 // Required env vars:
 //   MONGODB_URI
 //   TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM, TWILIO_TO
-//   CRON_SECRET   — a random string you set; passed as Authorization header by Vercel
+//   CRON_SECRET   — a random string you set; callers must send Authorization: Bearer <CRON_SECRET>
+//                   (Vercel Cron does this automatically). Required: requests are refused without it.
 
 const https        = require('https');
 const { MongoClient } = require('mongodb');
+const { safeEqual } = require('./_lib/security');
 
 // ── MongoDB ────────────────────────────────────────────────────────────────
 let _mongoClient = null;
@@ -116,13 +119,14 @@ function fmt(n) { return Number(n).toLocaleString('en-IN', { maximumFractionDigi
 
 // ── Main cron handler ──────────────────────────────────────────────────────
 module.exports = async (req, res) => {
-  // Verify cron secret (Vercel sets Authorization: Bearer <CRON_SECRET>)
+  // Verify cron secret (Vercel sets Authorization: Bearer <CRON_SECRET>).
+  // Fails closed: without CRON_SECRET nobody can trigger the cron.
   const secret = process.env.CRON_SECRET;
-  if (secret) {
-    const auth = req.headers['authorization'] || '';
-    if (auth !== `Bearer ${secret}`) {
-      return res.status(401).json({ ok: false, error: 'Unauthorized' });
-    }
+  if (!secret) {
+    return res.status(401).json({ ok: false, error: 'CRON_SECRET env var not set on the server' });
+  }
+  if (!safeEqual(req.headers['authorization'] || '', `Bearer ${secret}`)) {
+    return res.status(401).json({ ok: false, error: 'Unauthorized' });
   }
 
   // Skip outside market hours

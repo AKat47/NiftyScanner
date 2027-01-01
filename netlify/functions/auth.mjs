@@ -1,7 +1,25 @@
 // netlify/functions/auth.mjs — Kite auto-login via TOTP
-// Env vars: KITE_API_KEY, KITE_API_SECRET, KITE_USER_ID, KITE_PASSWORD, KITE_TOTP_SECRET
+// Env vars: KITE_API_KEY, KITE_API_SECRET, KITE_USER_ID, KITE_PASSWORD, KITE_TOTP_SECRET, APP_SECRET
+//
+// This endpoint returns a Kite access token for the account owner's Zerodha
+// login, so callers must send header  X-App-Key: <APP_SECRET>. It fails closed
+// when APP_SECRET is not set.
+//
+// KNOWN ISSUE: step 3 sends the web-login enc_token as Kite Connect's
+// request_token. Kite Connect issues request_token only via the
+// /connect/login redirect, so this flow is not expected to succeed against
+// the real API. The Vercel front end does not call /api/auth.
 
 import crypto from 'crypto';
+
+function checkAppKey(req) {
+  const secret = Netlify.env.get('APP_SECRET');
+  if (!secret) return 'APP_SECRET env var not set on the server';
+  const given = Buffer.from(req.headers.get('X-App-Key') || '');
+  const want  = Buffer.from(secret);
+  if (given.length !== want.length || !crypto.timingSafeEqual(given, want)) return 'Invalid or missing app key';
+  return null;
+}
 
 function generateTOTP(secret) {
   const base32chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
@@ -21,6 +39,9 @@ function generateTOTP(secret) {
 }
 
 export default async (req) => {
+  const authError = checkAppKey(req);
+  if (authError) return Response.json({ error: authError }, { status: 401 });
+
   const apiKey    = Netlify.env.get('KITE_API_KEY');
   const apiSecret = Netlify.env.get('KITE_API_SECRET');
   const userId    = Netlify.env.get('KITE_USER_ID');

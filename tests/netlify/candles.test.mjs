@@ -25,6 +25,13 @@ describe('netlify candles function', () => {
     expect((await candles(req('/api/candles'))).status).toBe(400);
   });
 
+  it('rejects a malformed symbol before touching MongoDB', async () => {
+    setNetlifyEnv({ MONGODB_URI: 'mongodb://fake', ...ANGEL_ENV });
+    const res = await candles(req('/api/candles?symbol=' + encodeURIComponent('TCS/../x')));
+    expect(res.status).toBe(400);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it('errors when MONGODB_URI is not set', async () => {
     setNetlifyEnv(ANGEL_ENV);
     const res = await candles(req(url));

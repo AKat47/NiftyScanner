@@ -41,6 +41,13 @@ describe('api/notify (Twilio WhatsApp)', () => {
     expect((await post({ body: '{}' })).statusCode).toBe(400);
   });
 
+  it('rejects messages longer than Twilio allows without calling Twilio', async () => {
+    const calls = mockHttps(() => ({ status: 201, body: { sid: 'SM1' } }));
+    const res = await post({ body: { message: 'x'.repeat(1601) } });
+    expect(res.statusCode).toBe(400);
+    expect(calls).toHaveLength(0);
+  });
+
   it('returns 400 when the request has no body', async () => {
     const res = await post({ body: undefined });
     expect(res.statusCode).toBe(400);
@@ -94,6 +101,24 @@ describe('api/portfolio', () => {
     expect(save.body).toEqual({ ok: true });
     const res = await call(handler, { headers: auth });
     expect(res.body).toEqual({ ok: true, portfolio });
+  });
+
+  it.each([
+    ['a non-object body', '[1,2]'],
+    ['invalid JSON', '{nope'],
+    ['positions that are not an array', { positions: 'x' }],
+    ['trades with non-object entries', { trades: [1] }],
+    ['a non-numeric cash value', { cash: '100' }],
+    ['a non-boolean autoTrade flag', { autoTrade: 'yes' }],
+  ])('rejects %s and leaves the saved portfolio untouched', async (_, body) => {
+    const res = await call(handler, { method: 'POST', headers: auth, body });
+    expect(res.statusCode).toBe(400);
+    expect(fakeMongo.collection('paper_portfolio').docs.get('default')).toBeUndefined();
+  });
+
+  it('accepts a null cash value (NaN serialised by the browser)', async () => {
+    const res = await call(handler, { method: 'POST', headers: auth, body: JSON.stringify({ positions: [], trades: [], cash: null }) });
+    expect(res.body).toEqual({ ok: true });
   });
 
   it('rejects other methods', async () => {

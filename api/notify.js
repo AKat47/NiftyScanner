@@ -6,7 +6,10 @@
 // TWILIO_TO    — your personal WhatsApp number e.g. whatsapp:+919876543210
 
 const https  = require('https');
-const crypto = require('crypto');
+const { checkAppKey } = require('./_lib/security');
+
+// WhatsApp bodies are capped at 1600 characters by Twilio.
+const MAX_MESSAGE_LENGTH = 1600;
 
 function twilioPost(accountSid, authToken, body) {
   const payload = new URLSearchParams(body).toString();
@@ -34,19 +37,6 @@ function twilioPost(accountSid, authToken, body) {
     req.write(payload);
     req.end();
   });
-}
-
-// Returns an error string if the request lacks the right app key, else null.
-// Fails closed: if APP_SECRET isn't set, nobody can send messages.
-function checkAppKey(req) {
-  const secret = process.env.APP_SECRET;
-  if (!secret) return 'APP_SECRET env var not set on the server';
-  const given = Buffer.from(String(req.headers['x-app-key'] || ''));
-  const want  = Buffer.from(secret);
-  if (given.length !== want.length || !crypto.timingSafeEqual(given, want)) {
-    return 'Invalid or missing app key';
-  }
-  return null;
 }
 
 module.exports = async (req, res) => {
@@ -80,6 +70,9 @@ module.exports = async (req, res) => {
   const { message } = body || {};
   if (!message || typeof message !== 'string') {
     return res.status(400).json({ ok: false, error: 'Missing message field' });
+  }
+  if (message.length > MAX_MESSAGE_LENGTH) {
+    return res.status(400).json({ ok: false, error: `Message too long (max ${MAX_MESSAGE_LENGTH} characters)` });
   }
 
   try {

@@ -47,6 +47,26 @@ describe('api/quote', () => {
     expect(res.body.quotes.TCS.source).toBe('yahoo');
   });
 
+  it('reads the Kite token from the X-Kite-Token header and encodes symbols', async () => {
+    const calls = mockHttps((c) => (c.hostname === 'api.kite.trade'
+      ? { body: { data: { 'NSE:M&M': { last_price: 3000, ohlc: {} } } } }
+      : { body: yahooFor[tickerOf(c)] }));
+    const res = await call(handler, { headers: { 'x-kite-token': 'k:h' }, query: { symbols: 'M&M' } });
+    expect(calls[0].headers.Authorization).toBe('token k:h');
+    expect(calls[0].path).toBe('/quote?i=NSE:M%26M');
+    expect(res.body.quotes['M&M'].source).toBe('kite');
+  });
+
+  it.each([
+    ['a malformed symbol', 'TCS,../../x'],
+    ['too many symbols', Array.from({ length: 501 }, (_, i) => 'S' + i).join(',')],
+  ])('rejects %s without any upstream call', async (_, symbols) => {
+    const calls = mockHttps(() => ({ body: yahooEmpty }));
+    const res = await call(handler, { query: { symbols } });
+    expect(res.statusCode).toBe(400);
+    expect(calls).toHaveLength(0);
+  });
+
   it('falls back entirely to Yahoo when Kite rejects the token', async () => {
     mockHttps((c) => (c.hostname === 'api.kite.trade'
       ? { status: 403, body: { status: 'error', message: 'Incorrect api_key or access_token' } }
