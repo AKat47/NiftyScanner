@@ -6,7 +6,7 @@
     "mongodb": "^7.10.1"
   },
   "devDependencies": {
-    "vitest": "^3.2.7"
+    "vitest": "^4.1.12"
   },
   "scripts": {
     "test": "vitest run",
